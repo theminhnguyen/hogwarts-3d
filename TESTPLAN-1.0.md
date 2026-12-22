@@ -205,9 +205,18 @@ versteckten Vorschau-Tab sind fps-Werte wertlos.
 - [ ] Nach „Fortschritt zurücksetzen" ist das Laternen-Symbol weg.
 - [ ] Englisch: Uhr ohne „Uhr", Einsteiger-Hinweise und Banner englisch.
 
+## 12. Grafik (2026-12-22)
+
+- [ ] Im Großen Saal und vor dem Schloss: keine Berg-/Turmbilder vor Wänden.
+- [ ] Stab mit Hand sichtbar, Zauberblitz sitzt an der Spitze.
+- [ ] Wiese: Gras/Blumen ohne Aufploppen beim Laufen; nichts wächst durch
+      Pflaster, Wege oder Gebäudeböden.
+- [ ] See: Spiegelung bei Tag und Nacht, weiches Ufer, flüssig beim Umsehen.
+- [ ] fps mit `F`: am Start und am See weiterhin ~60.
+
 ## Automatisierte Tests
 
-- [ ] `npm test` läuft vollständig grün — 96 Tests über 11 Dateien
+- [ ] `npm test` läuft vollständig grün — 98 Tests über 12 Dateien
       (Stand 2026-12-22):
       - `save.test.mjs`: Save-Normalisierung, Migration, Export/Import,
         rekursive Reset-Vollständigkeit (DEFAULT_SAVE vs. normalizeSave({})).
@@ -225,6 +234,8 @@ versteckten Vorschau-Tab sind fps-Werte wertlos.
         Ein-/Ausblenden, Hysterese, Vorrang für Lichter bei der Kamera).
       - `frame-pacer.test.mjs`: Bildraten-Begrenzung auf 60/120/144 Hz,
         Menü-Takt, kein Nachhol-Schwall nach Tab-Wechsel.
+      - `ground-cover.test.mjs`: Gras nicht auf Wegen/Pflaster/im Wasser, neu
+        belegt nur beim Zellenwechsel.
       - `mount-choice.test.mjs`: Welches Reittier R ruft (Wahl, Vorrang).
       - `mounts.test.mjs`: Einhorn fern vom Silberhain rufen/reiten, nicht in
         Gebäuden; R auf dem Besen lässt kein Tier erscheinen.

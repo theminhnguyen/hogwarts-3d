@@ -356,11 +356,11 @@ gleichnamigen Region) sowie der Feenlichttrank, macht insgesamt 9 Rezepte.
 
 - Lokaler Server: `node dev-server.mjs` → http://localhost:8123
 - Tests (ohne neue Abhängigkeit): `npm test` (führt `node --test` aus) —
-  96 Tests über 11 Dateien: Save-Logik (Normalisierung, Migration,
+  98 Tests über 12 Dateien: Save-Logik (Normalisierung, Migration,
   Export/Import, rekursive Reset-Vollständigkeit), Objective Resolver,
   Herz-Upgrade, DE/EN-Übersetzungsparität, Interakt-Registry, Karten-
   Datenlogik (Almanach/Titel), gespiegelte Konstanten, Licht-Pool-Auswahl,
-  Bildraten-Begrenzung, Reittier-Wahl und Reittier-Verhalten
+  Bildraten-Begrenzung, Reittier-Wahl und Reittier-Verhalten, Grasteppich
 
   `three` ist kein npm-Paket. Wer in einem Test ein Spielmodul mit three.js
   laden will, importiert zuerst `tests/helpers/game-env.mjs` (löst die
@@ -378,6 +378,10 @@ gleichnamigen Region) sowie der Feenlichttrank, macht insgesamt 9 Rezepte.
 - Eigene Kollisions-/Blocker-Registry, Objekt-Pools für Zauber-Projektile,
   Partikel und Kreaturen, generisches Ziel-Registry-System als Bindeglied
   zwischen Zaubern und Rätseln
+- Wiesen (`src/ground-cover.js`): ein Feld aus Gras, Blumen und Kieseln wandert
+  mit dem Spieler mit (in „Schnell" aus)
+- Wasserspiegelung (`src/water-reflection.js`): halb aufgelöst, nur in Sichtweite
+  eines Gewässers, nur „Schön"/„Episch" und ab 48 fps
 - Licht-Pool (`src/light-pool.js`): alle ~56 Lichtquellen der Welt teilen
   sich 8 echte Punktlichter, die jedes Bild auf die wichtigsten verteilt
   werden — konstante Lichteranzahl, dadurch ~3–4× weniger Grafikarbeit und
