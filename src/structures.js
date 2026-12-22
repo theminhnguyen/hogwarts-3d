@@ -2,6 +2,7 @@
 // Quidditch-Feld, Steinkreis — mit Stein-/Holz-/Dach-Texturen.
 
 import * as THREE from 'three';
+import { addLantern } from './lantern.js';
 import { PoolPointLight } from './light-pool.js';
 import { GeoBatch, addBoxBlocker, addCircleBlocker, addPlatform } from './geo.js';
 import { terrainHeight, BOATHOUSE, HAGRID, QUIDDITCH, STONES, WATER_LEVEL } from './terrain.js';
@@ -60,7 +61,7 @@ export function buildStructures(scene, glowTex) {
     // Laterne am Stegende
     const lx = x - 27;
     bx.d.add(new THREE.CylinderGeometry(0.09, 0.14, 2.6, 6), IRON, lx, WATER_LEVEL + 2.4, z + 2.6);
-    bx.wb.add(new THREE.BoxGeometry(0.4, 0.45, 0.4), WINDOW_WARM, lx, WATER_LEVEL + 3.85, z + 2.6);
+    addLantern(bx.d, bx.wb, lx, WATER_LEVEL + 3.9, z + 2.6, IRON, WINDOW_WARM, 1.2);
     flames.push([lx, WATER_LEVEL + 3.9, z + 2.6]);
     const l = new PoolPointLight(0xffb066, 0, 22, 1.8);
     l.position.set(lx, WATER_LEVEL + 4, z + 2.6);

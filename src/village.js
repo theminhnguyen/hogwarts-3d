@@ -3,6 +3,7 @@
 // Bahnhof + Gleis + Zug leben in train.js (eigene Datei).
 
 import * as THREE from 'three';
+import { addLantern } from './lantern.js';
 import { PoolPointLight } from './light-pool.js';
 import { GeoBatch, addBoxBlocker, addCircleBlocker } from './geo.js';
 import { terrainHeight, DORF } from './terrain.js';
@@ -205,6 +206,7 @@ export function buildVillage(scene, glowTex, hud, audio, health, fx) {
     const lx = DORF.x + Math.cos(a) * 9, lz = DORF.z + Math.sin(a) * 9;
     const ly = terrainHeight(lx, lz);
     plazaBatch.add(new THREE.CylinderGeometry(0.06, 0.08, 2.6, 6), 0x2a2a30, lx, ly + 1.3, lz);
+    addLantern(plazaBatch, plazaBatch, lx, ly + 2.75, lz, 0x2a2a30, 0xffe2a0);
     const glow = new THREE.Sprite(new THREE.SpriteMaterial({
       map: glowTex, color: 0xffd98c, transparent: true, opacity: 0,
       blending: THREE.AdditiveBlending, depthWrite: false,

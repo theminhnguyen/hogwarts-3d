@@ -7,6 +7,7 @@ import * as THREE from 'three';
 import { PoolPointLight } from './light-pool.js';
 import { GeoBatch, addBoxBlocker, addCircleBlocker, addPlatform } from './geo.js';
 import { PLATEAU, terrainHeight } from './terrain.js';
+import { addLantern } from './lantern.js';
 import { mulberry32 } from './noise.js';
 import { getMaterials } from './materials.js';
 
@@ -63,6 +64,9 @@ function tower(bx, x, z, r, h, { roof = 'cone', windows = true, collide = true, 
         const wx = x + Math.sin(a) * (r + 0.06);
         const wz = z + Math.cos(a) * (r + 0.06);
         bx.wb.add(new THREE.PlaneGeometry(0.85, 1.5), WINDOW_WARM, wx, wy, wz, a);
+        windowBars(bx, x + Math.sin(a) * (r + 0.09), wy, z + Math.cos(a) * (r + 0.09), a, 0.85, 1.5);
+        bx.s.add(new THREE.BoxGeometry(1.1, 0.2, 0.32), STONE_TRIM,
+          x + Math.sin(a) * (r + 0.1), wy + 0.85, z + Math.cos(a) * (r + 0.1), a);
         // Sims darunter
         bx.s.add(new THREE.BoxGeometry(1.15, 0.18, 0.35), STONE_TRIM,
           x + Math.sin(a) * (r + 0.12), wy - 0.85, z + Math.cos(a) * (r + 0.12), a);
@@ -103,6 +107,20 @@ function gableRoof(batch, cx, cz, w, len, baseY, roofH, color, alongZ = true) {
   batch.addRaw(geo, color);
 }
 
+// Sprossen und Bleirahmen vor einer Scheibe: Mittelpfosten, Querstreben und
+// Seitenholme — ohne sie sind Fenster nur gelbe Rechtecke.
+const LEAD = 0x2b2620;
+function windowBars(bx, x, y, z, facing, w, h) {
+  const tx = Math.cos(facing), tz = -Math.sin(facing);
+  const bar = (bw, bh, side, dy) => bx.d.add(new THREE.BoxGeometry(bw, bh, 0.05), LEAD,
+    x + tx * side, y + dy, z + tz * side, facing);
+  const t = Math.min(0.09, w * 0.07);
+  bar(t, h + w * 0.42, 0, w * 0.21);
+  for (const side of [-1, 1]) bar(t, h, side * (w / 2 - t / 2), 0);
+  const rows = h > 2.5 ? 4 : 2;
+  for (let i = 0; i <= rows; i++) bar(w, t, 0, -h / 2 + (h / rows) * i);
+}
+
 // Bogenfenster mit Steinrahmen: Gewände + Bogen + Sims
 function archWindow(bx, x, y, z, facing, w = 1.7, h = 4.0, frame = true) {
   const nx = Math.sin(facing), nz = Math.cos(facing);   // Wand-Normale
@@ -112,6 +130,7 @@ function archWindow(bx, x, y, z, facing, w = 1.7, h = 4.0, frame = true) {
   c.rotateY(facing);
   c.translate(x + nx * 0.02, y + h / 2, z + nz * 0.02);
   bx.wb.addRaw(c, WINDOW_WARM);
+  windowBars(bx, x + nx * 0.05, y, z + nz * 0.05, facing, w, h);
   if (!frame) return;
   for (const side of [-1, 1]) {
     bx.s.add(new THREE.BoxGeometry(0.26, h + 0.3, 0.3), STONE_TRIM,
@@ -401,8 +420,7 @@ export function buildCastle(scene) {
     addCircleBlocker(0, 12, 3.6, GY, GY + 2);
     for (const [lx, lz] of [[-13, 2], [13, 2], [-13, 26], [13, 26]]) {
       bx.d.add(new THREE.CylinderGeometry(0.12, 0.18, 3.6, 6), IRON, lx, GY + 1.8, lz);
-      bx.d.add(new THREE.BoxGeometry(0.7, 0.8, 0.7), IRON, lx, GY + 3.9, lz);
-      bx.wb.add(new THREE.BoxGeometry(0.5, 0.55, 0.5), WINDOW_WARM, lx, GY + 3.88, lz);
+      addLantern(bx.d, bx.wb, lx, GY + 3.9, lz, IRON, WINDOW_WARM, 1.5);
       addCircleBlocker(lx, lz, 0.35, GY, GY + 3.5);
       flames.push([lx, GY + 3.9, lz]);
     }
@@ -464,7 +482,7 @@ export function buildCastle(scene) {
     for (const [lz, ly] of [[z0 + 2, y0], [z1 - 2, y1]]) {
       for (const side of [-1, 1]) {
         bx.d.add(new THREE.CylinderGeometry(0.1, 0.16, 3.0, 6), IRON, side * 2.9, ly + 1.5, lz);
-        bx.wb.add(new THREE.BoxGeometry(0.45, 0.5, 0.45), WINDOW_WARM, side * 2.9, ly + 3.2, lz);
+        addLantern(bx.d, bx.wb, side * 2.9, ly + 3.25, lz, IRON, WINDOW_WARM, 1.25);
         flames.push([side * 2.9, ly + 3.25, lz]);
       }
     }
@@ -539,9 +557,11 @@ export function buildCastle(scene) {
     },
     update(dt, time, nightGlow) {
       windowMat.color.setRGB(
-        0.16 + (1.55 - 0.16) * nightGlow,
-        0.19 + (1.30 - 0.19) * nightGlow,
-        0.26 + (1.00 - 0.26) * nightGlow
+        // Tag: kühles, spiegelndes Glas (die Scheiben tragen warmes Vertex-
+        // Gelb, deshalb wenig Rot und viel Blau); Nacht: warmes Leuchten.
+        0.11 + (1.55 - 0.11) * nightGlow,
+        0.20 + (1.30 - 0.20) * nightGlow,
+        0.55 + (1.00 - 0.55) * nightGlow
       );
       for (const l of nightLights) l.intensity = 26 * nightGlow;
       for (let i = 0; i < candleCount; i++) {
