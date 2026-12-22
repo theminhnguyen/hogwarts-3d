@@ -54,6 +54,7 @@ import { buildFrostzinnen } from './frostzinnen.js';
 import { buildSchattenfeste } from './schattenfeste.js';
 import { buildSilberhain } from './silberhain.js';
 import { buildUnicorn } from './unicorn.js';
+import { chosenMount, nextMountChoice, ownedMounts } from './mount-choice.js';
 import { buildSchwarzwasser } from './schwarzwasser.js';
 import { buildFinale } from './finale.js';
 import { loadSave as loadSaveFromStorage, writeSave as writeSaveToStorage, createExport, parseImport, SAVE_KEY, MAX_IMPORT_BYTES } from './save.js';
@@ -193,7 +194,7 @@ let fx, wand, spells, health, creatures, puzzles, dementors, weather, village, t
 let aschenklammRegion; // E4: RegionManager-Handle (regions.js) — Register-Aufruf selbst läuft eigenständig als Build-Step weiter unten
 let frostzinnenRegion; // E5: dito für die Frostzinnen
 let silberhainRegion; // E6: dito für den Silberhain
-let unicornRegion; // E6: eigene Region (gleiches Zentrum wie Silberhain), siehe unicorn.js-Kopf-Kommentar
+let unicorn; // E6: Einhorn (wilde Instanz im Silberhain + gezähmtes Reittier), siehe unicorn.js-Kopf-Kommentar
 let schwarzwasserRegion; // E7: dito für Schwarzwasser
 let schattenfesteRegion; // PLAN-DER-DUNKLE-LORD.md: dito für die Schattenfeste
 let lanternWasCollected = false; // erkennt den Moment, in dem die Laterne live geborgen wird
@@ -429,28 +430,6 @@ const buildSteps = [
       color: 0xf0e0ff, fogFarMul: 0.94, ambientMul: 1.1, soundId: 'silberhain',
     });
   }],
-  // E6: eigene Region fürs zähmbare Einhorn (gleiches Zentrum wie Silberhain,
-  // getrennte Datei — siehe unicorn.js-Kopf-Kommentar zur Begründung).
-  // Braucht camera (Reiter-Kamera-Kind) — deshalb kein health-Dep, aber
-  // camera zusätzlich zu den üblichen Region-Deps.
-  ['Einhorn (Region)', () => {
-    unicornRegion = regionManager.register({
-      key: 'einhorn',
-      center: { x: SILBERHAIN.x, z: SILBERHAIN.z },
-      wakeRadius: 90,
-      sleepRadius: 130,
-      build: (root, deps) => buildUnicorn(root, deps),
-      deps: {
-        camera, hud, audio, fx, interact,
-        mounts: save.mounts, siegel: save.siegel, dunkel: save.dunkel,
-        // Einhorn-Zähmung ändert sowohl die Mounts- als auch (siegel.hain,
-        // seit E10) die Siegel-Statuszeile im Pausenmenü — deshalb
-        // refreshStatusLines() zusätzlich zu persist() im selben Callback
-        // (mount.js-Muster: onMountChange rief bisher beides einzeln auf).
-        onChange: () => { persist(); refreshStatusLines(); },
-      },
-    });
-  }],
   // E7: gleiches Muster wie die drei vorigen Regionen — reine Registrierung,
   // buildSchwarzwasser() baut erst lazy beim ersten Wecken. Braucht economy
   // (Leuchtturmwärter-Ruf-Belohnung) — bereits gebaut (Build-Step 'Wirtschaft').
@@ -519,9 +498,20 @@ const buildSteps = [
   ['Mount', () => {
     mount = buildMount(scene, camera, glowTex, hud, audio, fx, health, interact, player, {
       hippos: fauna.hippos, mounts: save.mounts, feroState: npc.fero.feroState, save, furTex: fauna.furTex,
+      onBeforeRide: () => unicorn?.dismountIfRiding(),
     });
     mount.restore(save.mounts);
     mount.onMountChange = () => { persist(); refreshStatusLines(); };
+  }],
+  // Einhorn (E6): bewusst KEINE Streaming-Region — das gezähmte Tier muss
+  // überall rufbar und reitbar sein (siehe unicorn.js-Kopf-Kommentar).
+  ['Einhorn', () => {
+    unicorn = buildUnicorn(scene, {
+      camera, hud, audio, fx, interact,
+      mounts: save.mounts, siegel: save.siegel, dunkel: save.dunkel,
+      // Zähmung ändert Mounts- UND Siegel-Statuszeile im Pausenmenü.
+      onChange: () => { persist(); refreshStatusLines(); },
+    });
   }],
   // Letzter Schritt: braucht spells/dementors/health/economy/interact —
   // alle bereits gebaut.
@@ -653,6 +643,16 @@ function refreshStatusLines() {
   if (siegelCount > 0) lines.push(t('main.status.siegel', { n: siegelCount, extra: save.siegel.finaleWon ? t('main.status.siegelComplete') : '' }));
   progressStatus.innerHTML = lines.join('<br>');
   progressStatus.classList.toggle('hidden', lines.length === 0);
+  relabelMount();
+}
+
+// Welches Reittier holt Taste R? Der Knopf erscheint erst, wenn es etwas zu
+// wählen gibt (mind. 2 gezähmt).
+function relabelMount() {
+  const btn = document.getElementById('btn-mount');
+  btn.classList.toggle('hidden', ownedMounts(save.mounts).length < 2);
+  const kind = chosenMount(save.mounts);
+  if (kind) btn.textContent = t('menu.btnMount', { state: t(`mount.${kind}`) });
 }
 
 async function buildWorld() {
@@ -871,6 +871,12 @@ btnFps.addEventListener('click', () => {
   persist();
 });
 
+document.getElementById('btn-mount').addEventListener('click', () => {
+  save.mounts.wahl = nextMountChoice(save.mounts);
+  relabelMount();
+  persist();
+});
+
 // S11: Formwahl NUR fürs Ritual/Taste V — hat unabhängig von animagus.gelernt
 // immer einen Wert (Default 'rabe' aus dem Save-Schema), damit man die Form
 // schon vor dem Ritual vorwählen kann.
@@ -902,6 +908,7 @@ btnLang.addEventListener('click', () => {
   relabelGrafik();
   relabelFps();
   relabelAnimagusForm();
+  refreshStatusLines(); // Fortschrittszeilen + Reittier-Knopf neu übersetzen
   persist();
 });
 
@@ -968,7 +975,7 @@ function performReset() {
   hud.setGold(0);
   save.seenDeath = 0;
   Object.assign(save.wild, { aktivCamp: -1, befreit: 0, geerntet: 0, duellSiege: 0 });
-  Object.assign(save.mounts, { hippo: 0, thestral: 0, einhorn: 0, sattel: 0 });
+  Object.assign(save.mounts, { hippo: 0, thestral: 0, einhorn: 0, sattel: 0, wahl: '' });
   Object.assign(save.dunkel, { buch: 0, pfad: 'hell', male: 0 });
   save.heim.kate = 0;
   Object.assign(save.heim.zutaten, { glitzer: 0, seide: 0, stern: 0, essenz: 0, leuchtkraut: 0, schuppe: 0, frostkristall: 0, mondsilber: 0, tiefenperle: 0 });
@@ -1021,7 +1028,7 @@ function performReset() {
   // Einhorn NACH dem obigen save.mounts-Reset (mounts.einhorn:0) aufrufen —
   // unicorn.js' restore() liest mounts.einhorn live, ein Aufruf davor würde
   // die wilde Instanz fälschlich weiter als "gezähmt" (unsichtbar) behandeln.
-  unicornRegion.handle?.restore?.();
+  unicorn?.restore();
   schwarzwasserRegion.handle?.restore?.();
   // E10: NACH dem obigen save.siegel-Reset (finaleWon:0) aufrufen — dieselbe
   // Reihenfolge-Regel wie beim Einhorn oben, finale.restore() liest
@@ -1031,6 +1038,8 @@ function performReset() {
   // schattenfesteRegion.handle?.restore?.() liest lord.torOffen live.
   schattenfesteRegion.handle?.restore?.();
   refreshStatusLines();
+  // Laterne/Gold/Artefakte-Zeilen wie bei einem frischen Spielstand ausblenden.
+  hud.resetProgressDisplays();
   persist();
   hud.showToast(t('main.toast.resetDone'));
 }
@@ -1103,7 +1112,9 @@ importFileInput.addEventListener('change', () => {
   reader.onload = () => {
     const result = parseImport(String(reader.result ?? ''));
     if (!result.ok) {
-      hud.showToast(t('main.toast.importFailed', { error: result.error }), 3.5);
+      hud.showToast(t('main.toast.importFailed', {
+        error: t(`main.importError.${result.code}`, { kb: Math.round(MAX_IMPORT_BYTES / 1000) }),
+      }), 3.5);
       return;
     }
     askConfirm(t('main.confirm.import'), () => {
@@ -1158,7 +1169,10 @@ const DIGIT_SPELLS = {
 };
 const DARK_SPELL_IDS = new Set(['avada', 'crucio', 'imperio', 'mal']);
 window.addEventListener('keydown', (e) => {
-  if (!playing) return;
+  // e.repeat: eine gehaltene Taste darf nicht mehrfach auslösen (sonst
+  // überspringt E Dialogzeilen und R/B steigen abwechselnd auf und ab).
+  // Bewegung läuft getrennt über player.js (Tasten-Set).
+  if (!playing || e.repeat) return;
   // Sonnet-5-Polish (B1): Während Dialog ODER Karte offen sind, dürfen keine
   // anderen Tasten durchgreifen — vorher blockierte hud.dialogOpen nur den
   // eigenen E-Zweig weiter unten, alle anderen Tasten (Zaubern, V, R, G, U …)
@@ -1204,21 +1218,19 @@ window.addEventListener('keydown', (e) => {
     // Nicht während eines Mount-Ritts (geerdet ODER fliegend) UND nicht als
     // Tier (S11: "kein Reiten") — sonst würden sich Besen- und Mount-Flug
     // widersprechen (S6, K13-artige Absicherung).
-    if (broom.besenUnlocked && !player.swimming && !mount.riding && !unicornRegion.handle?.riding && !player.animalForm) {
+    if (broom.besenUnlocked && !player.swimming && !mount.riding && !unicorn.riding && !player.animalForm) {
       player.flying = !player.flying;
       player.flightTuning = player.flying ? null : player.flightTuning; // null -> Besen-Default (player.js)
       hud.showToast(t(player.flying ? 'main.toast.broomUp' : 'main.toast.broomDown'), 1.4);
     }
   } else if (e.code === 'KeyR') {
-    // S11: "kein Reiten" als Tier. E6: Einhorn hat Vorrang, sobald es geritten
-    // wird oder gezähmt ist (rarere, spätere Belohnung — Muster mount.js
-    // preferredKind(): Thestral > Hippogreif) — mount.whistle() selbst ist
-    // ein No-Op, solange kein Hippogreif/Thestral gezähmt ist, daher als
-    // Fallback immer sicher aufrufbar.
+    // S11: "kein Reiten" als Tier. Wer gerade reitet, steigt ab; sonst kommt
+    // das gewählte Reittier (mount-choice.js, Menü-Knopf "Reittier").
+    // mount.whistle() ist ohne gezähmtes Flugtier ein No-Op.
     if (!player.swimming && !player.animalForm) {
-      if (unicornRegion.handle?.riding) unicornRegion.handle.whistle();
+      if (unicorn.riding) unicorn.whistle();
       else if (mount.riding) mount.whistle();
-      else if (unicornRegion.handle?.tamed) unicornRegion.handle.whistle();
+      else if (chosenMount(save.mounts) === 'einhorn') unicorn.whistle();
       else mount.whistle();
     }
   } else if (e.code === 'KeyG') {
@@ -1402,7 +1414,7 @@ function frame(dt) {
       // E5 Eisatem-Trank: negiert den Eiswurf-Schaden von Rimefell.
       if (frostzinnenRegion.handle) frostzinnenRegion.handle.iceThrowImmune = active && t.id === 'eisatem';
       // E6 Feenlichttrank: das Einhorn lässt sich trotz dunklem Pfad zähmen.
-      if (unicornRegion.handle) unicornRegion.handle.calmPotion = active && t.id === 'feenlicht';
+      unicorn.calmPotion = active && t.id === 'feenlicht';
       // E7 Tiefenatem-Trank: negiert den Berührungsschaden der Grindelohs.
       if (schwarzwasserRegion.handle) schwarzwasserRegion.handle.grindylowImmune = active && t.id === 'tiefenatem';
       // S10 Elderstab: Schaden ×2 / Cooldown ×0.6, stapelt sich multiplikativ
@@ -1442,6 +1454,7 @@ function frame(dt) {
     pushAll(meleeTargets, creatures.list);
     pushAll(meleeTargets, wilderer.list);
     mount.update(dt, player, meleeTargets);
+    unicorn.update(dt, player);
     // S11: gleiche Ziel-Liste wie der Mount-Tritt — der Wolfsbiss nutzt
     // dasselbe Kegel-Nahkampf-Muster.
     animagus.update(dt, meleeTargets, sky.state.nightGlow);
@@ -1602,7 +1615,7 @@ buildWorld().then(() => {
     get aschenklamm() { return aschenklammRegion.handle; },
     get frostzinnen() { return frostzinnenRegion.handle; },
     get silberhain() { return silberhainRegion.handle; },
-    get einhorn() { return unicornRegion.handle; },
+    get einhorn() { return unicorn; },
     get schwarzwasser() { return schwarzwasserRegion.handle; },
     get schattenfeste() { return schattenfesteRegion.handle; },
     // V6: direkter Debug-Zugriff auf den Endboss, statt über

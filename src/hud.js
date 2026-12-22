@@ -184,6 +184,17 @@ export class Hud {
     this._text(this.soullights, `🏮 ${n} / ${total}`);
   }
 
+  // Nach "Fortschritt zurücksetzen": die erst im Spiel eingeblendeten Zeilen
+  // wieder verstecken — sonst blieb z. B. das Laternen-Symbol stehen.
+  resetProgressDisplays() {
+    this._css(this.lanternIcon, 'display', 'none');
+    this._css(this.soullights, 'display', 'none');
+    this.gold.style.display = 'none';
+    this._goldShown = false;
+    this.artifacts.style.display = 'none';
+    this._artifactsShown = false;
+  }
+
   // Ersetzt den Seelenlichter-Zähler dauerhaft durch ein statisches Icon,
   // sobald die Silberne Seelenlaterne geborgen ist.
   showLanternIcon() {
@@ -261,7 +272,7 @@ export class Hud {
 
   setFps(fps, pixelRatio) {
     if (this._fpsVisible) {
-      this._text(this.fps, `${fps.toFixed(0)} FPS · Auflösung ×${pixelRatio.toFixed(2)}`);
+      this._text(this.fps, t('hud.fps', { fps: fps.toFixed(0), ratio: pixelRatio.toFixed(2) }));
     }
   }
 

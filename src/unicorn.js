@@ -1,14 +1,9 @@
 // Einhorn-Mount (E6, PLAN-EPISCHE-WELT.md Abschnitt 6.4): zähmbares, aber
-// NICHT flugfähiges Reittier im Silberhain. Eigene RegionManager-Region
-// (gleiches Zentrum/gleicher Radius wie silberhain.js), damit die wilde
-// Instanz + Zähm-Choreografie derselben lazy-build-Lebensdauer folgt wie der
-// Rest der Zone — anders als Hippogreif/Thestral (mount.js), die zu einer
-// immer wachen Alt-Welt-Zone (Silberauen/Fahlholz) gehören und daher eager
-// beim Weltaufbau entstehen. mount.js selbst bleibt unangetastet (dessen
-// activeKind/preferredKind()-Weiche ist hart auf genau 2 Arten verdrahtet,
-// eine Erweiterung auf 3 wäre riskanter als ein schlankes Schwester-Modul,
-// zumal die Zähmung hier ohnehin erst beim ersten Wecken der Region
-// existiert, nicht beim Weltaufbau wie hippos[]/thestrals[]).
+// NICHT flugfähiges Reittier im Silberhain. Wird wie mount.js einmal beim
+// Weltaufbau gebaut und jedes Bild aktualisiert. Bugfix (2026-12-22): früher
+// eine eigene Streaming-Region — damit schlief auch das GEZÄHMTE Einhorn ein,
+// sobald man den Silberhain verließ: unsichtbar, nach einem Neuladen gar nicht
+// rufbar. Die wilde Instanz bleibt im Hain, das Reittier gehört zum Spieler.
 //
 // Bewusst KEIN Fisch-/Zutat-Kosten wie beim Hippogreif (Plan 6.4: "geduldige
 // Annäherung ... aber es flieht, wenn man dem dunklen Pfad folgt") — ein
@@ -19,6 +14,7 @@
 import * as THREE from 'three';
 import { terrainHeight, SILBERHAIN } from './terrain.js';
 import { t } from './i18n.js';
+import { isIndoors } from './indoor.js';
 
 const C = { x: SILBERHAIN.x, z: SILBERHAIN.z };
 const HOME = { x: C.x + 8, z: C.z + 18 };
@@ -33,6 +29,7 @@ const CALL_SPAWN_DIST = 16;
 const CALL_FADE_DUR = 0.6;
 const TROT_SPEED = 8;
 const MOUNT_RANGE = 3;
+const CALL_RESPAWN_DIST = 40; // weiter weg: frisch in Spielernähe statt quer durch die Welt
 
 function angleLerp(from, to, t) {
   let diff = ((to - from + Math.PI) % (Math.PI * 2)) - Math.PI;
@@ -122,7 +119,7 @@ function buildUnicornRiderView() {
   return group;
 }
 
-export function buildUnicorn(root, deps) {
+export function buildUnicorn(scene, deps) {
   // deps = { camera, hud, audio, fx, interact, mounts, siegel, dunkel,
   //          onChange } — mounts/siegel/dunkel sind direkte save.*-
   // Referenzen (Muster wie überall seit S3). onChange übernimmt hier BEIDES
@@ -149,7 +146,7 @@ export function buildUnicorn(root, deps) {
     gaitT: 0,
   };
   wild.pos.set(HOME.x, terrainHeight(HOME.x, HOME.z), HOME.z);
-  root.add(wild.group);
+  scene.add(wild.group);
 
   function updateWild(dt, player) {
     if (mounts.einhorn) { wild.group.visible = false; return; }
@@ -273,7 +270,7 @@ export function buildUnicorn(root, deps) {
   pet.group.traverse((o) => { if (o.material) petMats.push(o.material); });
   for (const m of petMats) m.transparent = true;
   pet.group.visible = false;
-  root.add(pet.group);
+  scene.add(pet.group);
 
   let petSpawned = false;
   let petState = 'here'; // approaching|here
@@ -283,8 +280,12 @@ export function buildUnicorn(root, deps) {
 
   function setPetOpacity(f) { for (const m of petMats) m.opacity = f; }
 
+  function petDistance() {
+    return Math.hypot(pet.group.position.x - currentPlayer.pos.x, pet.group.position.z - currentPlayer.pos.z);
+  }
+
   function callPet() {
-    if (!petSpawned) {
+    if (!petSpawned || petDistance() > CALL_RESPAWN_DIST) {
       const a = Math.random() * Math.PI * 2;
       const sx = currentPlayer.pos.x + Math.cos(a) * CALL_SPAWN_DIST;
       const sz = currentPlayer.pos.z + Math.sin(a) * CALL_SPAWN_DIST;
@@ -324,8 +325,8 @@ export function buildUnicorn(root, deps) {
   }
 
   // Verkettet statt überschrieben: mount.js setzt player.onDismount schon
-  // beim Weltaufbau (eager), diese Region baut erst später lazy — ein
-  // einfaches Überschreiben würde Hippogreif/Thestral das erzwungene
+  // beim Weltaufbau, dieses Modul hängt sich danach an — ein einfaches
+  // Überschreiben würde Hippogreif/Thestral das erzwungene
   // Absitzen beim Schwimmen kaputt machen (S5, "Schwimmen erzwingt Absitzen").
   function attachOnDismount(player) {
     if (player._unicornDismountAttached) return;
@@ -340,9 +341,10 @@ export function buildUnicorn(root, deps) {
   function whistle() {
     if (!mounts.einhorn || currentPlayer.flying) return;
     if (riding) { dismount(); return; }
-    if (petSpawned) {
-      const d = Math.hypot(pet.group.position.x - currentPlayer.pos.x, pet.group.position.z - currentPlayer.pos.z);
-      if (d < MOUNT_RANGE) { mountUp(); return; }
+    if (petSpawned && petDistance() < MOUNT_RANGE) { mountUp(); return; }
+    if (isIndoors(currentPlayer.pos.x, currentPlayer.pos.z)) {
+      hud.showToast(t('mount.toastIndoors'), 2.5);
+      return;
     }
     callPet();
     audio.chime?.();
@@ -387,6 +389,7 @@ export function buildUnicorn(root, deps) {
   return {
     get riding() { return riding; },
     get tamed() { return !!mounts.einhorn; },
+    dismountIfRiding() { if (riding) dismount(); },
     set calmPotion(v) { calmPotion = v; },
 
     whistle,

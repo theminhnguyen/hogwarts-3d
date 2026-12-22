@@ -4,6 +4,7 @@
 import * as THREE from 'three';
 import { mulberry32, clamp, lerp } from './noise.js';
 import { makeCloudTexture, makeMoonTexture, makeGlowTexture } from './textures.js';
+import { t as tr } from './i18n.js';
 
 const DAY_LENGTH = 300; // Sekunden für einen vollen Tag
 
@@ -209,7 +210,7 @@ export class SkySystem {
   get clockText() {
     const h = Math.floor(this.timeOfDay * 24);
     const m = Math.floor((this.timeOfDay * 24 - h) * 60);
-    return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')} Uhr`;
+    return tr('hud.clock', { time: `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}` });
   }
 
   // regionTint (E3, PLAN-EPISCHE-WELT.md): { color, amount, fogFarMul } von

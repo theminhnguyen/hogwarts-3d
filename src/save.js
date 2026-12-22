@@ -8,8 +8,10 @@
 // Umbenennen würde alle bestehenden Spielstände verwaisen lassen. Die
 // eigentliche Versionierung läuft über SAVE_VERSION im `v`-Feld des
 // gespeicherten Objekts, nicht über den Schlüsselnamen.
+import { MOUNT_KINDS } from './mount-choice.js';
+
 export const SAVE_KEY = 'hogwarts3d-save-v1';
-export const SAVE_VERSION = 13; // v5 (S1-S12) + v6 (Sonnet-5-Polish) + v7 (E4: Aschenklamm/Siegel) + v8 (E5: Frostzinnen/Eisblitz) + v9 (E6: Silberhain/Einhorn) + v10 (E7: Schwarzwasser/Tiefenperle) + v11 (E10: Vier-Siegel-Finale) + v12 (PLAN-DER-DUNKLE-LORD: Schattenfeste/Endboss) + v13 (Perf-Runde: Bildraten-Begrenzung)
+export const SAVE_VERSION = 14; // v5 (S1-S12) + v6 (Sonnet-5-Polish) + v7 (E4: Aschenklamm/Siegel) + v8 (E5: Frostzinnen/Eisblitz) + v9 (E6: Silberhain/Einhorn) + v10 (E7: Schwarzwasser/Tiefenperle) + v11 (E10: Vier-Siegel-Finale) + v12 (PLAN-DER-DUNKLE-LORD: Schattenfeste/Endboss) + v13 (Perf-Runde: Bildraten-Begrenzung) + v14 (Reittier-Wahl)
 export const EXPORT_FORMAT = 'hogwarts3d-save';
 export const MAX_IMPORT_BYTES = 250_000;
 
@@ -33,7 +35,8 @@ export const DEFAULT_SAVE = {
   ruf: 0,
   seenDeath: 0,
   wild: { aktivCamp: -1, befreit: 0, geerntet: 0, duellSiege: 0 },
-  mounts: { hippo: 0, thestral: 0, einhorn: 0, sattel: 0 },
+  // v14: wahl = gewünschtes Reittier für Taste R ('' = Vorrang, mount-choice.js)
+  mounts: { hippo: 0, thestral: 0, einhorn: 0, sattel: 0, wahl: '' },
   dunkel: { buch: 0, pfad: 'hell', male: 0 },
   heim: {
     kate: 0,
@@ -152,6 +155,7 @@ export function normalizeSave(value) {
       thestral: num(obj(raw.mounts).thestral, 0),
       einhorn: num(obj(raw.mounts).einhorn, 0),
       sattel: num(obj(raw.mounts).sattel, 0),
+      wahl: MOUNT_KINDS.includes(obj(raw.mounts).wahl) ? obj(raw.mounts).wahl : '',
     },
     dunkel: {
       buch: num(obj(raw.dunkel).buch, 0),
@@ -248,23 +252,23 @@ export function createExport(data) {
 }
 
 // Nimmt rohen Dateitext entgegen, gibt { ok:true, data } oder
-// { ok:false, error } zurück — wirft NIE (Aufrufer soll nie try/catch
+// { ok:false, error, code } zurück (code → übersetzte Meldung im Spiel) — wirft NIE (Aufrufer soll nie try/catch
 // brauchen). Größenprüfung zuerst (billig), dann Parsen, dann Format.
 export function parseImport(text) {
-  if (typeof text !== 'string') return { ok: false, error: 'Keine lesbare Datei.' };
+  if (typeof text !== 'string') return { ok: false, error: 'Keine lesbare Datei.', code: 'unreadable' };
   if (text.length > MAX_IMPORT_BYTES) {
-    return { ok: false, error: `Datei zu groß (>${Math.round(MAX_IMPORT_BYTES / 1000)} KB) — das ist kein gültiger Spielstand.` };
+    return { ok: false, error: `Datei zu groß (>${Math.round(MAX_IMPORT_BYTES / 1000)} KB) — das ist kein gültiger Spielstand.`, code: 'tooBig' };
   }
   let parsed;
-  try { parsed = JSON.parse(text); } catch { return { ok: false, error: 'Datei ist kein gültiges JSON.' }; }
+  try { parsed = JSON.parse(text); } catch { return { ok: false, error: 'Datei ist kein gültiges JSON.', code: 'json' }; }
   if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
-    return { ok: false, error: 'Unerwartetes Dateiformat.' };
+    return { ok: false, error: 'Unerwartetes Dateiformat.', code: 'shape' };
   }
   if (parsed.format !== EXPORT_FORMAT) {
-    return { ok: false, error: 'Das ist keine Hogwarts-3D-Spielstand-Datei.' };
+    return { ok: false, error: 'Das ist keine Hogwarts-3D-Spielstand-Datei.', code: 'format' };
   }
   if (!parsed.data || typeof parsed.data !== 'object') {
-    return { ok: false, error: 'Datei enthält keinen Spielstand.' };
+    return { ok: false, error: 'Datei enthält keinen Spielstand.', code: 'nodata' };
   }
   // Ältere/neuere `version`-Werte werden akzeptiert (normalizeSave füllt
   // fehlende Felder ohnehin auf) — nur das Grundformat muss passen.

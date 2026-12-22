@@ -45,7 +45,7 @@ export function buildTutorial(hud, save, deps) {
     // ausgelöst wird, nicht erst wenn eine Bedingung im nächsten Frame
     // zutrifft).
     onStart() {
-      showOnce('start', 'Sieh dich um und folge dem goldenen Hinweis.', 4.5);
+      showOnce('start', t('tutorial.start'), 4.5);
     },
     // Reset-Handler: save.tutorial.seen wird dort geleert (Object.assign) —
     // die reinen Timer/Cooldowns hier leben nur im Arbeitsspeicher und
@@ -67,7 +67,7 @@ export function buildTutorial(hud, save, deps) {
       // gezeigt wurde, sofort raus (Plan: "maximal ein erklärender Hinweis
       // gleichzeitig").
       if (!seen('interact') && interact.current) {
-        if (showOnce('interact', 'Drücke E, um zu interagieren.')) return;
+        if (showOnce('interact', t('tutorial.interact'))) return;
       }
       if (!seen('spell_target')) {
         const nearTarget = creatures.list.some((c) => {
@@ -75,10 +75,10 @@ export function buildTutorial(hud, save, deps) {
           const dx = c.pos.x - playerPos.x, dz = c.pos.z - playerPos.z;
           return dx * dx + dz * dz < SPELL_TARGET_RADIUS * SPELL_TARGET_RADIUS;
         });
-        if (nearTarget && showOnce('spell_target', 'Zauber mit Mausrad oder 1-9 wählen, dann per Linksklick wirken.')) return;
+        if (nearTarget && showOnce('spell_target', t('tutorial.spell'))) return;
       }
       if (!seen('map') && save.collected.length > 0) {
-        if (showOnce('map', 'Dein erster Fund! Drücke J für die Karte des Rumtreibers & deine Aufgaben.')) return;
+        if (showOnce('map', t('tutorial.map'))) return;
       }
 
       // Heiltipp bei niedrigem Leben — wiederholbar (Cooldown statt seen()),

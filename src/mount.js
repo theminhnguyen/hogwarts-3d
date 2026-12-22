@@ -14,35 +14,20 @@ import { terrainHeight, FAHLHOLZ } from './terrain.js';
 import { buildWildHippoModel } from './fauna.js';
 import { HIPPO_FLIGHT, THESTRAL_FLIGHT } from './flight.js';
 import { t } from './i18n.js';
+import { isIndoors } from './indoor.js';
+import { chosenFlyingMount } from './mount-choice.js';
 
 const TAME_BOW_RANGE = 5;
 const TAME_BOW_DUR = 3;
 const TAME_MOVE_CANCEL = 0.35; // m Bewegungstoleranz während des Verbeugens
 
 const CALL_SPAWN_DIST = 20;
+// Steht das Tier weiter weg als das, kommt es frisch in Spielernähe an, statt
+// quer durch die Welt (und durch Mauern) heranzutraben.
+const CALL_RESPAWN_DIST = 40;
 const CALL_FADE_DUR = 0.6;
 const TROT_SPEED = 9;
 const MOUNT_RANGE = 3;
-
-// "Nur im Freien" — pointBlocked (geo.js) prüft nur Wand-Collider, aber keine
-// Gebäude in diesem Spiel haben einen Decken-Collider (nur Rand-Wände), daher
-// würde ein Über-Kopf-Punkttest die Raummitte fälschlich als "draußen"
-// erkennen. Stattdessen direkter AABB-Test gegen die 5 begehbaren/umschlossenen
-// Grundrisse (Werte aus village.js/castle.js/structures.js/wildmark.js/moor.js
-// übernommen) — K13 (PLAN-SCHATTEN-UND-SCHWINGEN.md): "Gasthaus/Krypta/Kate".
-const INDOOR_ZONES = [
-  { x0: -70 - 4.5, x1: -70 + 4.5, z0: -210 - 3.75, z1: -210 + 3.75 }, // Gasthaus (village.js GASTHAUS)
-  { x0: -42, x1: -22, z0: -15, z1: 31 }, // Großer Saal (castle.js)
-  { x0: 80 - 5, x1: 80 + 5, z0: 240 - 3, z1: 240 + 3 }, // Gewächshaus (structures.js GEWAECHSHAUS)
-  { x0: 230 - 3.25, x1: 230 + 3.25, z0: 140 - 2.75, z1: 140 + 2.75 }, // Wispernde Kate (wildmark.js KATE)
-  { x0: 238, x1: 245, z0: -178, z1: -173 }, // Nebelmoor-Krypta (moor.js CRYPT = MOOR-Zentrum)
-];
-function isIndoors(x, z) {
-  for (const r of INDOOR_ZONES) {
-    if (x >= r.x0 && x <= r.x1 && z >= r.z0 && z <= r.z1) return true;
-  }
-  return false;
-}
 
 const KICK_RANGE = 2.2;
 const KICK_COOLDOWN = 1.5;
@@ -166,7 +151,7 @@ export function buildMount(scene, camera, glowTex, hud, audio, fx, health, inter
   // Muster-Wiederverwendung. save: die WHOLE save-Referenz (wie economy.js
   // sie für gold/ruf hält) — seenDeath ist ein reiner Skalar, keine Sub-
   // Objekt-Referenz reicht dafür, siehe S4-Lehre "Save-Referenz-Fragilität".
-  const { hippos, mounts, feroState, save, furTex } = deps;
+  const { hippos, mounts, feroState, save, furTex, onBeforeRide } = deps;
 
   let currentPlayer = player;
   let onMountChange = null;
@@ -359,18 +344,28 @@ export function buildMount(scene, camera, glowTex, hud, audio, fx, health, inter
   function activeFlightTuning() { return activeKind === 'thestral' ? THESTRAL_FLIGHT : HIPPO_FLIGHT; }
   function setActivePetOpacity(f) { for (const m of activePetMats()) m.opacity = f; }
 
-  // Welches Tier ruft Taste R, wenn beide gezähmt sind? Der Thestral ist die
-  // seltenere, später freigeschaltete Belohnung — er hat Vorrang.
+  // Welches Flugtier ruft Taste R? Die Regel steht in mount-choice.js (Wunsch
+  // aus dem Menü, sonst Thestral vor Hippogreif).
   function preferredKind() {
-    if (mounts.thestral) return 'thestral';
-    if (mounts.hippo) return 'hippo';
-    return null;
+    return chosenFlyingMount(mounts);
+  }
+
+  function petDistance() {
+    const pos = activePet().group.position;
+    return Math.hypot(pos.x - currentPlayer.pos.x, pos.z - currentPlayer.pos.z);
   }
 
   function callPet() {
-    activeKind = preferredKind();
-    if (!activeKind) return;
-    if (!petSpawned) {
+    const kind = preferredKind();
+    if (!kind) return;
+    // Tierwechsel: das bisher gerufene Tier verschwindet, das neue muss frisch
+    // erscheinen (sonst käme es vom Welt-Ursprung angelaufen).
+    if (activeKind && activeKind !== kind) {
+      activePet().group.visible = false;
+      petSpawned = false;
+    }
+    activeKind = kind;
+    if (!petSpawned || petDistance() > CALL_RESPAWN_DIST) {
       const a = Math.random() * Math.PI * 2;
       const sx = currentPlayer.pos.x + Math.cos(a) * CALL_SPAWN_DIST;
       const sz = currentPlayer.pos.z + Math.sin(a) * CALL_SPAWN_DIST;
@@ -387,6 +382,7 @@ export function buildMount(scene, camera, glowTex, hud, audio, fx, health, inter
   }
 
   function mountUp() {
+    onBeforeRide?.(); // z. B. erst vom Einhorn absitzen (nur eines reiten)
     riding = true;
     currentPlayer.riding = true;
     currentPlayer.mountSpeedBoost = mounts.sattel ? 2 : 0;
@@ -441,6 +437,9 @@ export function buildMount(scene, camera, glowTex, hud, audio, fx, health, inter
     // im Spiel (player.js' onLand spielt nur einen Sound) — der Spieler
     // segelt ganz normal wie bei jedem Sprung zu Boden.
     if (currentPlayer.flying) {
+      // Nur vom Flugtier aus: auf dem Besen ließ R sonst einen Hippogreif
+      // erscheinen, auch ohne je einen gezähmt zu haben.
+      if (!riding) return;
       currentPlayer.flying = false;
       currentPlayer._noAscendT = 0;
       dismount();
