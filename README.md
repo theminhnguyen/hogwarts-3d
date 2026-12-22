@@ -158,6 +158,9 @@ eine lokale Sicherung an, bevor sie den aktuellen Stand ersetzen.
   > Hinweis: „Episch" ist die anspruchsvollste Stufe und für aktuelle Rechner
   > gedacht. Ruckelt es, einfach zurück auf „Schön" schalten — die ist
   > unverändert geblieben.
+- 🐴 **Reittier** (Menü-Button, erscheint ab zwei gezähmten Tieren): legt
+  fest, ob **R** Einhorn, Thestral oder Hippogreif ruft. Ohne Wahl kommt das
+  Einhorn zuerst, dann der Thestral.
 - ⏱️ **Bildrate** (Menü-Button): Standard „max. 60" — auf 120-Hz-Bildschirmen
   (z. B. MacBook Pro) rechnet das Spiel sonst doppelt so viele Bilder, mit
   entsprechend mehr Wärme und Akkuverbrauch. „unbegrenzt" nutzt die volle
@@ -353,15 +356,17 @@ gleichnamigen Region) sowie der Feenlichttrank, macht insgesamt 9 Rezepte.
 
 - Lokaler Server: `node dev-server.mjs` → http://localhost:8123
 - Tests (ohne neue Abhängigkeit): `npm test` (führt `node --test` aus) —
-  87 Tests über 9 Dateien: Save-Logik (Normalisierung, Migration,
+  96 Tests über 11 Dateien: Save-Logik (Normalisierung, Migration,
   Export/Import, rekursive Reset-Vollständigkeit), Objective Resolver,
   Herz-Upgrade, DE/EN-Übersetzungsparität, Interakt-Registry, Karten-
   Datenlogik (Almanach/Titel), gespiegelte Konstanten, Licht-Pool-Auswahl,
-  Bildraten-Begrenzung
+  Bildraten-Begrenzung, Reittier-Wahl und Reittier-Verhalten
 
-  Three.js-gekoppelte Module (Szenenaufbau) werden nicht importiert,
-  sondern bei Bedarf als Text geparst — `three` ist kein npm-Paket,
-  ein direkter Import würde unter `node --test` fehlschlagen.
+  `three` ist kein npm-Paket. Wer in einem Test ein Spielmodul mit three.js
+  laden will, importiert zuerst `tests/helpers/game-env.mjs` (löst die
+  Import-Map aus `index.html` auch unter Node auf) und das Modul danach
+  per `await import(...)`. Module, die schon beim Bauen eine Zeichenfläche
+  brauchen, werden weiterhin als Text geparst.
 
 ## Technik
 

@@ -194,10 +194,21 @@ versteckten Vorschau-Tab sind fps-Werte wertlos.
 - [ ] Die 3 Leuchtkräuter im Gewächshaus leuchten als weiche grüne Kugeln
       (kein flaches Quadrat); Truhen der Regionen blitzen beim Öffnen weich auf.
 
+## 11. Reittiere, Menü, Sprache (2026-12-22)
+
+- [ ] Mit gezähmtem Einhorn die Seite neu laden und am Schloss **R** drücken:
+      das Einhorn kommt, nochmal R sitzt auf; weit weg absitzen → es steht da.
+- [ ] Ab zwei gezähmten Tieren zeigt das Menü „Reittier"; R ruft die Wahl.
+- [ ] **E**, **R**, **B** gedrückt halten: jeweils nur eine Aktion.
+- [ ] „Weitere Steuerung" aufklappen: das Menü lässt sich scrollen, nichts
+      ist unerreichbar.
+- [ ] Nach „Fortschritt zurücksetzen" ist das Laternen-Symbol weg.
+- [ ] Englisch: Uhr ohne „Uhr", Einsteiger-Hinweise und Banner englisch.
+
 ## Automatisierte Tests
 
-- [ ] `npm test` läuft vollständig grün — 87 Tests über 9 Dateien
-      (Stand Perf-Runde 2026-10-09):
+- [ ] `npm test` läuft vollständig grün — 96 Tests über 11 Dateien
+      (Stand 2026-12-22):
       - `save.test.mjs`: Save-Normalisierung, Migration, Export/Import,
         rekursive Reset-Vollständigkeit (DEFAULT_SAVE vs. normalizeSave({})).
       - `health.test.mjs`: Herz-Upgrade.
@@ -214,3 +225,6 @@ versteckten Vorschau-Tab sind fps-Werte wertlos.
         Ein-/Ausblenden, Hysterese, Vorrang für Lichter bei der Kamera).
       - `frame-pacer.test.mjs`: Bildraten-Begrenzung auf 60/120/144 Hz,
         Menü-Takt, kein Nachhol-Schwall nach Tab-Wechsel.
+      - `mount-choice.test.mjs`: Welches Reittier R ruft (Wahl, Vorrang).
+      - `mounts.test.mjs`: Einhorn fern vom Silberhain rufen/reiten, nicht in
+        Gebäuden; R auf dem Besen lässt kein Tier erscheinen.
