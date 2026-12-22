@@ -50,8 +50,8 @@ export const SPELL_ORDER = ['stupor', 'incendio', 'leviosa', 'lumos'];
 // Heiligtümer) im Spruchrad stehen, bis die Seite neu geladen wird.
 export const SPELL_ORDER_BASE = Object.freeze([...SPELL_ORDER]);
 
-const BASE_POS = new THREE.Vector3(0.28, -0.24, -0.45);
-const BASE_ROT = new THREE.Euler(-0.1, 0.15, 0.05);
+const BASE_POS = new THREE.Vector3(0.23, -0.095, -0.56);
+const BASE_ROT = new THREE.Euler(-0.75, 0.2, 0.28);
 
 const CAST_OUT = 0.18;   // Flick nach vorn
 const CAST_BACK = 0.22;  // zurück in Ruhepose
@@ -60,6 +60,42 @@ const SWITCH_DUR = 0.15;
 function lerp(a, b, t) { return a + (b - a) * t; }
 function easeOutCubic(t) { return 1 - Math.pow(1 - t, 3); }
 function easeInCubic(t) { return t * t * t; }
+
+// Rechte Hand um den Griff (bei y≈-0.19) plus Robenärmel, der unten rechts
+// aus dem Bild läuft. Koordinaten im Stab-System: +x rechts, +z zum Auge.
+const SKIN = 0xd9a47e, SKIN_DARK = 0xc08a66, ROBE = 0x1c1a26, CUFF = 0x6e1f2a;
+const UP = new THREE.Vector3(0, 1, 0);
+
+// Kapsel/Kegelstumpf von a nach b
+function limb(batch, a, b, r1, r2, color, capsule = true) {
+  const from = new THREE.Vector3(...a), dir = new THREE.Vector3(...b).sub(from);
+  const len = dir.length();
+  const geo = capsule
+    ? new THREE.CapsuleGeometry(r1, len, 3, 8)
+    : new THREE.CylinderGeometry(r2, r1, len, 9, 1);
+  geo.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(UP, dir.normalize()));
+  geo.translate(from.x + dir.x * len / 2, from.y + dir.y * len / 2, from.z + dir.z * len / 2);
+  batch.addRaw(geo, color);
+}
+
+function addHand(batch) {
+  // vier gekrümmte Finger: außen rechts entspringend, vorn um den Griff
+  for (let i = 0; i < 4; i++) {
+    const y = -0.158 - i * 0.022;
+    const r = 0.0105 - i * 0.0006;
+    limb(batch, [0.034, y, -0.004], [0.012, y, 0.027], r, r, SKIN);
+    limb(batch, [0.012, y, 0.027], [-0.021, y - 0.002, 0.013], r * 0.92, r, SKIN);
+    limb(batch, [-0.021, y - 0.002, 0.013], [-0.022, y - 0.004, -0.010], r * 0.85, r, SKIN_DARK);
+  }
+  // Handballen und Daumen
+  limb(batch, [0.036, -0.165, -0.008], [0.040, -0.225, -0.002], 0.021, 0.021, SKIN_DARK);
+  limb(batch, [0.038, -0.205, 0.004], [0.014, -0.158, -0.022], 0.012, 0.012, SKIN);
+  limb(batch, [0.014, -0.158, -0.022], [-0.010, -0.135, -0.014], 0.010, 0.010, SKIN);
+  // Handgelenk, Manschette, Ärmel
+  limb(batch, [0.040, -0.220, 0.000], [0.075, -0.285, 0.030], 0.024, 0.024, SKIN);
+  limb(batch, [0.066, -0.268, 0.022], [0.086, -0.305, 0.042], 0.038, 0.040, CUFF, false);
+  limb(batch, [0.083, -0.299, 0.039], [0.22, -0.52, 0.17], 0.038, 0.07, ROBE, false);
+}
 
 export class WandSystem {
   constructor(camera, glowTex) {
@@ -86,14 +122,18 @@ export class WandSystem {
     const ring2 = new THREE.TorusGeometry(0.0205, 0.004, 5, 8);
     ring2.rotateX(Math.PI / 2); ring2.translate(0, -0.235, 0);
     batch.addRaw(ring2, 0x2e1d12);
-    // Schaft: zwei leicht versetzte Segmente = wirkt gebogen
-    const shaftA = new THREE.CylinderGeometry(0.013, 0.016, 0.22, 7);
-    shaftA.translate(0, -0.02, 0);
-    batch.addRaw(shaftA, 0x4a3020);
-    const shaftB = new THREE.CylinderGeometry(0.007, 0.013, 0.22, 7);
-    shaftB.rotateZ(0.05);
-    shaftB.translate(0.006, 0.19, 0);
-    batch.addRaw(shaftB, 0x4a3020);
+    // Schaft: EIN durchgehend verjüngtes Holz mit zwei Astknoten (vorher zwei
+    // seitlich versetzte Stücke — sah aus wie ein zerbrochener Stock).
+    const shaft = new THREE.CylinderGeometry(0.006, 0.016, 0.44, 8, 1);
+    shaft.translate(0, 0.085, 0);
+    batch.addRaw(shaft, 0x4a3020);
+    for (const [y, r] of [[-0.11, 0.0185], [0.06, 0.0125]]) {
+      const knot = new THREE.SphereGeometry(r, 7, 5);
+      knot.scale(1, 0.7, 1);
+      knot.translate(0, y, 0);
+      batch.addRaw(knot, 0x3a2416);
+    }
+    addHand(batch);
 
     const mat = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true });
     this.mesh = batch.build(mat, { castShadow: false, receiveShadow: false });

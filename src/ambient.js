@@ -348,6 +348,25 @@ function buildCaravan(scene) {
   };
 }
 
+// Fernbilder liegen hinter dem Bergring (800 m), sollen ihn aber überragen.
+// Früher per depthTest:false gelöst — damit malten sie DURCH JEDE WAND (weiße
+// Dreiecke mitten im Großen Saal). Jetzt mit Tiefentest, aber mit einer
+// vorgetäuschten Entfernung von höchstens SIL_DEPTH m: alles Nähere (Wände,
+// Türme, Wald) verdeckt sie, der fernere Bergring nicht.
+const SIL_DEPTH = 420;
+function occludable(mat) {
+  mat.onBeforeCompile = (shader) => {
+    shader.vertexShader = shader.vertexShader.replace(
+      'gl_Position = projectionMatrix * mvPosition;',
+      `gl_Position = projectionMatrix * mvPosition;
+  vec4 silRef = projectionMatrix * vec4(0.0, 0.0, -min(-mvPosition.z, ${SIL_DEPTH.toFixed(1)}), 1.0);
+  gl_Position.z = silRef.z / silRef.w * gl_Position.w;`,
+    );
+  };
+  mat.customProgramCacheKey = () => 'sil-occludable';
+  return mat;
+}
+
 // ============================================================ 5) Ferne Drachen-Silhouette ============
 // Nur Deko, bewusst UNABHÄNGIG vom echten Drachen-Zustand in aschenklamm.js
 // (Plan 6.6: "weithin sichtbares Ansteuer-Ziel") — würde man sie an
@@ -371,10 +390,10 @@ const DRAGON_SIL_CENTER = {
 };
 
 function buildDragonSilhouette(scene) {
-  const mat = new THREE.SpriteMaterial({
+  const mat = occludable(new THREE.SpriteMaterial({
     map: makeDragonSilhouetteTexture(), transparent: true, opacity: 0.8,
-    depthWrite: false, depthTest: false, fog: false,
-  });
+    depthWrite: false, fog: false,
+  }));
   const sprite = new THREE.Sprite(mat);
   sprite.scale.set(220, 220, 1);
   sprite.position.set(DRAGON_SIL_CENTER.x, DRAGON_SIL_CENTER.y, DRAGON_SIL_CENTER.z);
@@ -413,11 +432,11 @@ const DARK_TOWER_CENTER = bearingCenter(SCHATTENFESTE, SIL_DIST, 210);
 // der Dunkle Turm (V7) ist ein reiner dunkler Schattenriss und braucht daher
 // normales Alpha-Blending (Muster: buildDragonSilhouette oben).
 function buildPulsingSilhouette(scene, texture, center, scale, baseOpacity, pulseAmp, pulseSpeed, additive = true) {
-  const mat = new THREE.SpriteMaterial({
+  const mat = occludable(new THREE.SpriteMaterial({
     map: texture, transparent: true, opacity: baseOpacity,
     blending: additive ? THREE.AdditiveBlending : THREE.NormalBlending,
-    depthWrite: false, depthTest: false, fog: false,
-  });
+    depthWrite: false, fog: false,
+  }));
   const sprite = new THREE.Sprite(mat);
   sprite.scale.set(scale, scale, 1);
   sprite.position.set(center.x, center.y, center.z);
