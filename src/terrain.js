@@ -396,6 +396,45 @@ const COL_ROCK = new THREE.Color(0x8b8780);
 const COL_SNOW = new THREE.Color(0xe8ecf2);
 const COL_GOLD = new THREE.Color(0xd8c078); // Silberhain (E6): warm-goldener Waldboden
 
+const COL_GRASS_DARK = new THREE.Color(0x2f5a2a);
+const COL_GRASS_DRY = new THREE.Color(0x9a9448);
+
+// Bodenfarbe an einem Punkt (schreibt in `c`, liefert den Helligkeitsfaktor).
+// Auch vom Grasteppich (ground-cover.js) benutzt, damit die Halme exakt die
+// Farbe des Bodens darunter tragen.
+export function terrainColor(c, x, y, z, ny = 1) {
+  const n = fbm(x * 0.03, z * 0.03, 3);
+
+  c.copy(COL_GRASS_A).lerp(COL_GRASS_B, n);
+  // Grafik-Runde 2026-12-22: größere Flecken (dunkler/satter und trockener),
+  // damit die Wiesen nicht wie eine gleichmäßige Fläche wirken.
+  c.lerp(COL_GRASS_DARK, smoothstep(0.52, 0.72, fbm(x * 0.021 + 11, z * 0.021 - 7, 3)) * 0.7);
+  c.lerp(COL_GRASS_DRY, smoothstep(0.56, 0.74, fbm(x * 0.047 - 3, z * 0.047 + 19, 2)) * 0.55);
+  // Ufer / Sand
+  if (y < 1.4) c.lerp(COL_SAND, clamp((1.4 - y) / 1.6, 0, 1));
+  // Fels an steilen Hängen und in der Höhe
+  const steep = 1 - smoothstep(0.62, 0.85, ny);
+  c.lerp(COL_ROCK, Math.max(steep, smoothstep(24, 40, y)));
+  // Schnee bleibt nur auf flacheren Lagen liegen
+  c.lerp(COL_SNOW, smoothstep(44, 62, y) * smoothstep(0.5, 0.78, ny));
+  // Frostzinnen (E5): Schneedecke unabhängig von der Höhe, nur nach Nähe
+  // zur Zone — sonst bliebe das "eisige" Plateau grün wie der Rest der Welt.
+  {
+    const df = Math.hypot(x - FROSTZINNEN.x, z - FROSTZINNEN.z);
+    c.lerp(COL_SNOW, (1 - smoothstep(FROSTZINNEN.r, FROSTZINNEN.r + FROSTZINNEN.blend + 25, df)) * 0.9);
+  }
+  // Silberhain (E6): warmer Goldton statt Schnee — "heller magischer Wald".
+  {
+    const ds = Math.hypot(x - SILBERHAIN.x, z - SILBERHAIN.z);
+    c.lerp(COL_GOLD, (1 - smoothstep(SILBERHAIN.r, SILBERHAIN.r + SILBERHAIN.blend + 25, ds)) * 0.8);
+  }
+  // Wege
+  const pd = distToPaths(x, z);
+  if (pd < 5.5) c.lerp(COL_DIRT, (1 - smoothstep(2.6, 5.5, pd)) * 0.85);
+  // dezente Helligkeitsvariation
+  return 0.92 + fbm(x * 0.11, z * 0.11, 2) * 0.16;
+}
+
 export function buildTerrain() {
   // E0: 220->300 (gleiche Vertex-DICHTE pro Meter wie vorher: 960/220≈4.36m,
   // 1500/300=5m — minimal gröber, aber Terrain-Vertexzahl bleibt mit 90.601
@@ -416,33 +455,7 @@ export function buildTerrain() {
   const c = new THREE.Color();
   for (let i = 0; i < pos.count; i++) {
     const x = pos.getX(i), y = pos.getY(i), z = pos.getZ(i);
-    const ny = normals.getY(i);
-    const n = fbm(x * 0.03, z * 0.03, 3);
-
-    c.copy(COL_GRASS_A).lerp(COL_GRASS_B, n);
-    // Ufer / Sand
-    if (y < 1.4) c.lerp(COL_SAND, clamp((1.4 - y) / 1.6, 0, 1));
-    // Fels an steilen Hängen und in der Höhe
-    const steep = 1 - smoothstep(0.62, 0.85, ny);
-    c.lerp(COL_ROCK, Math.max(steep, smoothstep(24, 40, y)));
-    // Schnee bleibt nur auf flacheren Lagen liegen
-    c.lerp(COL_SNOW, smoothstep(44, 62, y) * smoothstep(0.5, 0.78, ny));
-    // Frostzinnen (E5): Schneedecke unabhängig von der Höhe, nur nach Nähe
-    // zur Zone — sonst bliebe das "eisige" Plateau grün wie der Rest der Welt.
-    {
-      const df = Math.hypot(x - FROSTZINNEN.x, z - FROSTZINNEN.z);
-      c.lerp(COL_SNOW, (1 - smoothstep(FROSTZINNEN.r, FROSTZINNEN.r + FROSTZINNEN.blend + 25, df)) * 0.9);
-    }
-    // Silberhain (E6): warmer Goldton statt Schnee — "heller magischer Wald".
-    {
-      const ds = Math.hypot(x - SILBERHAIN.x, z - SILBERHAIN.z);
-      c.lerp(COL_GOLD, (1 - smoothstep(SILBERHAIN.r, SILBERHAIN.r + SILBERHAIN.blend + 25, ds)) * 0.8);
-    }
-    // Wege
-    const pd = distToPaths(x, z);
-    if (pd < 5.5) c.lerp(COL_DIRT, (1 - smoothstep(2.6, 5.5, pd)) * 0.85);
-    // dezente Helligkeitsvariation
-    const v = 0.92 + fbm(x * 0.11, z * 0.11, 2) * 0.16;
+    const v = terrainColor(c, x, y, z, normals.getY(i));
     colors[i * 3] = c.r * v;
     colors[i * 3 + 1] = c.g * v;
     colors[i * 3 + 2] = c.b * v;

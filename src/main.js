@@ -5,6 +5,7 @@
 import * as THREE from 'three';
 import { PoolPointLight, createLightPool } from './light-pool.js';
 import { createFramePacer } from './frame-pacer.js';
+import { createGroundCover } from './ground-cover.js';
 import { buildTerrain, buildWater, ASCHENKLAMM, FROSTZINNEN, SILBERHAIN, SCHWARZWASSER, SCHATTENFESTE } from './terrain.js';
 import { SkySystem } from './sky.js';
 import { buildCastle } from './castle.js';
@@ -195,6 +196,7 @@ let aschenklammRegion; // E4: RegionManager-Handle (regions.js) — Register-Auf
 let frostzinnenRegion; // E5: dito für die Frostzinnen
 let silberhainRegion; // E6: dito für den Silberhain
 let unicorn; // E6: Einhorn (wilde Instanz im Silberhain + gezähmtes Reittier), siehe unicorn.js-Kopf-Kommentar
+let groundCover;
 let schwarzwasserRegion; // E7: dito für Schwarzwasser
 let schattenfesteRegion; // PLAN-DER-DUNKLE-LORD.md: dito für die Schattenfeste
 let lanternWasCollected = false; // erkennt den Moment, in dem die Laterne live geborgen wird
@@ -483,6 +485,13 @@ const buildSteps = [
     setFaunaPrey(fauna.huntableBySpiders);
   }],
   ['Ambient-Massen', () => { ambient = buildAmbient(scene); }],
+  // Grasteppich rund um den Spieler — nach allen Bauten, damit Mauern und
+  // Böden beim Aussparen schon bekannt sind.
+  ['Wiesen', () => {
+    groundCover = createGroundCover(scene);
+    groundCover.setEnabled(save.grafik !== 'schnell');
+    natureSwayMaterials = natureSwayMaterials.concat(groundCover.materials);
+  }],
   ['Wilderer & Duell', () => {
     wilderer = buildWilderer(scene, glowTex, hud, audio, fx, health, interact, economy, {
       heim: save.heim, dunkel: save.dunkel, wild: save.wild, hallows: save.hallows, spells,
@@ -852,6 +861,7 @@ btnGrafik.addEventListener('click', () => {
   const needsReload = (next === 'episch') !== (save.grafik === 'episch');
   save.grafik = next;
   post.setQuality(next);
+  groundCover?.setEnabled(next !== 'schnell');
   relabelGrafik();
   persist();
   if (needsReload) {
@@ -1483,6 +1493,7 @@ function frame(dt) {
     life.update(dt, sky.state);
     collectibles.update(dt, time, player.pos);
     updateSway(natureSwayMaterials, time, weather.windStrength);
+    groundCover.update(player.pos);
 
     // Wasser-Uniforms mit der Tageszeit synchronisieren
     const wu = water.uniforms;
