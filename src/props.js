@@ -30,44 +30,125 @@ function jitter(geo, amount, seed) {
   return geo;
 }
 
-function coniferGeo() {
-  const parts = [];
-  const trunk = new THREE.CylinderGeometry(0.20, 0.40, 2.4, 6);
-  trunk.translate(0, 1.2, 0);
-  parts.push(tint(trunk, 0x6b4f30));
-  const tiers = [
-    [2.6, 3.2, 1.5, 0x2c4a26],
-    [2.15, 2.9, 3.3, 0x33552c],
-    [1.65, 2.5, 5.1, 0x3b6132],
-    [1.1, 2.1, 6.8, 0x437039],
-  ];
-  let k = 0;
-  for (const [r, h, y, col] of tiers) {
-    const cone = jitter(new THREE.ConeGeometry(r, h, 7), 0.22, 100 + k++);
-    cone.translate(0, y + h / 2 - 0.8, 0);
-    parts.push(tint(cone, col));
+// Schattiert ein Kronenteil: unten dunkel, oben hell (vorgetäuschte
+// Verschattung im Inneren der Krone) — kostet zur Laufzeit nichts.
+function shade(geo, color, low = 0.6, high = 1.18) {
+  geo.computeBoundingBox();
+  const { min, max } = geo.boundingBox;
+  const pos = geo.attributes.position;
+  const base = new THREE.Color(color);
+  const col = new Float32Array(pos.count * 3);
+  for (let i = 0; i < pos.count; i++) {
+    const t = (pos.getY(i) - min.y) / Math.max(1e-6, max.y - min.y);
+    const f = low + (high - low) * t;
+    col.set([base.r * f, base.g * f, base.b * f], i * 3);
   }
+  geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
+  return geo;
+}
+
+// Nadelbaum aus gezackten Etagen: jede zweite Spitze am unteren Rand hängt
+// weiter aus und tiefer — liest sich als Zweige statt als glatter Kegel.
+function conifer(tiers, trunkColor, seed) {
+  const parts = [];
+  const trunk = new THREE.CylinderGeometry(0.18, 0.42, 2.4, 6);
+  trunk.translate(0, 1.2, 0);
+  parts.push(tint(trunk, trunkColor));
+  tiers.forEach(([r, h, y, col], k) => {
+    const cone = new THREE.ConeGeometry(r, h, 12, 1, true);
+    const pos = cone.attributes.position;
+    const rng = mulberry32(seed + k);
+    for (let i = 0; i < pos.count; i++) {
+      if (pos.getY(i) > -h / 2 + 0.01) continue;
+      // Winkel statt Index, damit die Naht (doppelter Vertex) geschlossen bleibt
+      const seg = Math.round((Math.atan2(pos.getX(i), pos.getZ(i)) / (Math.PI * 2)) * 12 + 12) % 12;
+      const f = seg % 2 ? 0.74 : 1.14;
+      pos.setXYZ(i, pos.getX(i) * f, pos.getY(i) + (seg % 2 ? 0.34 : -0.14), pos.getZ(i) * f);
+    }
+    cone.computeVertexNormals();
+    cone.rotateY(rng() * Math.PI);
+    cone.translate(0, y + h / 2 - 0.8, 0);
+    parts.push(shade(cone, col, 0.55, 1.2));
+  });
   return mergeGeometries(parts, false);
 }
 
+function coniferGeo() {
+  return conifer([
+    [2.7, 2.7, 1.5, 0x2c4a26],
+    [2.35, 2.5, 2.8, 0x31522a],
+    [1.95, 2.3, 4.1, 0x365a2e],
+    [1.55, 2.1, 5.4, 0x3d6433],
+    [1.15, 1.9, 6.6, 0x446d37],
+    [0.72, 1.7, 7.7, 0x4c763c],
+  ], 0x6b4f30, 100);
+}
+
+// Zweite Art: schlanke, dunklere Tanne
+function firGeo() {
+  return conifer([
+    [2.0, 2.6, 1.7, 0x1f3d2c],
+    [1.75, 2.5, 3.2, 0x24462f],
+    [1.45, 2.4, 4.7, 0x2a4f33],
+    [1.1, 2.3, 6.2, 0x305838],
+    [0.72, 2.2, 7.7, 0x37613c],
+  ], 0x55402a, 140);
+}
+
+function crown(parts, blobs, seed) {
+  blobs.forEach(([x, y, z, r, col], k) => {
+    const s = jitter(new THREE.IcosahedronGeometry(r, 1), r * 0.15, seed + k);
+    s.translate(x, y, z);
+    parts.push(shade(s, col));
+  });
+}
+
+// IcosahedronGeometry hat keinen Index, Zylinder schon — vor dem Verschmelzen
+// angleichen.
+const merge = (parts) => mergeGeometries(parts.map((g) => (g.index ? g.toNonIndexed() : g)), false);
+
 function broadleafGeo() {
   const parts = [];
-  const trunk = new THREE.CylinderGeometry(0.26, 0.48, 3.0, 6);
-  trunk.translate(0, 1.5, 0);
-  parts.push(tint(trunk, 0x7a5c3c));
-  const blobs = [
-    [0, 4.8, 0, 2.5, 0x4f7636],
-    [1.5, 3.9, 0.6, 1.7, 0x456b30],
-    [-1.3, 4.2, -0.7, 1.6, 0x57813c],
-    [0.2, 3.6, -1.4, 1.4, 0x4a7033],
-  ];
-  let k = 0;
-  for (const [x, y, z, r, col] of blobs) {
-    const s = jitter(new THREE.SphereGeometry(r, 6, 5), 0.3, 200 + k++);
-    s.translate(x, y, z);
-    parts.push(tint(s, col));
+  const trunk = new THREE.CylinderGeometry(0.24, 0.5, 3.4, 7);
+  trunk.translate(0, 1.7, 0);
+  parts.push(tint(trunk, 0x6e5236));
+  for (const [dx, dz, lean] of [[0.6, 0.2, -0.7], [-0.55, -0.3, 0.65]]) {
+    const branch = new THREE.CylinderGeometry(0.09, 0.17, 1.7, 5);
+    branch.rotateZ(lean);
+    branch.translate(dx, 3.3, dz);
+    parts.push(tint(branch, 0x6e5236));
   }
-  return mergeGeometries(parts, false);
+  crown(parts, [
+    [0, 4.9, 0, 2.0, 0x4f7636],
+    [1.7, 4.1, 0.5, 1.35, 0x466c31],
+    [-1.6, 4.3, -0.6, 1.3, 0x58823c],
+    [0.3, 3.9, -1.6, 1.2, 0x4a7033],
+    [-0.5, 4.0, 1.5, 1.25, 0x517a37],
+    [0.8, 6.0, -0.5, 1.15, 0x61893f],
+    [-0.9, 5.7, 0.6, 1.05, 0x5a8440],
+  ], 200);
+  return merge(parts);
+}
+
+// Zweite Art: Birke mit hellem Stamm und lockerer, gelbgrüner Krone
+function birchGeo() {
+  const parts = [];
+  const trunk = new THREE.CylinderGeometry(0.14, 0.27, 4.6, 7);
+  trunk.translate(0, 2.3, 0);
+  parts.push(tint(trunk, 0xd8d4c8));
+  for (const y of [0.7, 1.6, 2.4, 3.3]) {
+    const mark = new THREE.CylinderGeometry(0.29 - y * 0.028, 0.29 - y * 0.028, 0.09, 7, 1, true);
+    mark.translate(0, y, 0);
+    parts.push(tint(mark, 0x3a352e));
+  }
+  crown(parts, [
+    [0, 5.3, 0, 1.35, 0x7e9c3e],
+    [0.9, 4.5, 0.4, 0.95, 0x728f38],
+    [-0.85, 4.7, -0.3, 1.0, 0x8aa745],
+    [0.1, 6.3, 0.2, 0.95, 0x93ad4a],
+    [-0.2, 4.2, -0.9, 0.8, 0x769339],
+  ], 260);
+  return merge(parts);
 }
 
 function rockGeo() {
@@ -312,8 +393,17 @@ export function buildNature(scene) {
 
   // Wind-Schwanken: Bäume dezent (×0.4 der Gras-Amplitude), Felsen gar nicht.
   const swayMaterials = [];
-  buildChunkedInstances(scene, coniferGeo(), conifers, { sway: { amp: 0.14, height: 8 }, swayMaterials });
-  buildChunkedInstances(scene, broadleafGeo(), broadleaf, { sway: { amp: 0.14, height: 8 }, swayMaterials });
+  // Zweite Baumart je Gruppe: Auswahl über das vorhandene p.tint (kein neuer
+  // Zufallszug — Standorte und Kollisionen bleiben exakt wie bisher).
+  const isSecond = (p) => (p.tint * 997) % 1 < 0.34;
+  for (const [geo, list] of [
+    [coniferGeo(), conifers.filter((p) => !isSecond(p))],
+    [firGeo(), conifers.filter(isSecond)],
+    [broadleafGeo(), broadleaf.filter((p) => !isSecond(p))],
+    [birchGeo(), broadleaf.filter(isSecond)],
+  ]) {
+    buildChunkedInstances(scene, geo, list, { sway: { amp: 0.14, height: 8 }, swayMaterials });
+  }
   buildChunkedInstances(scene, rockGeo(), rocks);
   buildChunkedInstances(scene, grassGeo(), grass, { castShadow: false, sway: { amp: 0.35, height: 0.55 }, swayMaterials });
 
