@@ -535,6 +535,7 @@ export function buildSchwarzwasser(root, deps) {
     set peaceful(v) { system.peaceful = v; },
     set grindylowImmune(v) { system.grindylowImmune = v; },
     get waterUniforms() { return water.uniforms; },
+    get water() { return water; }, // für die Spiegelung (water-reflection.js)
 
     update(dt, player) {
       system.time += dt;

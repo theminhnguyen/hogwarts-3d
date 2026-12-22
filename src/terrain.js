@@ -475,8 +475,19 @@ export function buildTerrain() {
 export function buildWater(center = LAKE, colors = {}) {
   const deep = colors.deep ?? 0x14384d;
   const shallow = colors.shallow ?? 0x2a6a7d;
-  const geo = new THREE.CircleGeometry(center.r + 55, 64);
+  // Raster statt Kreisfächer: jeder Punkt kennt die Wassertiefe darunter
+  // (aDepth) — daraus entstehen weiches Ufer, flache Säume und Schaum dort,
+  // wo wirklich Land ist, statt auf einem gedachten Kreis.
+  const radius = center.r + 55;
+  const segs = Math.min(220, Math.ceil(radius * 2 / 1.8));
+  const geo = new THREE.PlaneGeometry(radius * 2, radius * 2, segs, segs);
   geo.rotateX(-Math.PI / 2);
+  const pos = geo.attributes.position;
+  const depth = new Float32Array(pos.count);
+  for (let i = 0; i < pos.count; i++) {
+    depth[i] = WATER_LEVEL - terrainHeight(pos.getX(i) + center.x, pos.getZ(i) + center.z);
+  }
+  geo.setAttribute('aDepth', new THREE.BufferAttribute(depth, 1));
 
   const uniforms = {
     uTime: { value: 0 },
@@ -488,14 +499,21 @@ export function buildWater(center = LAKE, colors = {}) {
     uNight: { value: 0 },
     uCenter: { value: new THREE.Vector2(center.x, center.z) },
     uR: { value: center.r },
+    // Spiegelbild (water-reflection.js setzt diese drei je Bild)
+    tReflect: { value: null },
+    uReflectMatrix: { value: new THREE.Matrix4() },
+    uReflectOn: { value: 0 },
   };
 
   const mat = new THREE.ShaderMaterial({
     uniforms,
     transparent: true,
     vertexShader: /* glsl */`
+      attribute float aDepth;
       varying vec3 vWorld;
+      varying float vDepth;
       void main() {
+        vDepth = aDepth;
         vec4 wp = modelMatrix * vec4(position, 1.0);
         vWorld = wp.xyz;
         gl_Position = projectionMatrix * viewMatrix * wp;
@@ -511,10 +529,15 @@ export function buildWater(center = LAKE, colors = {}) {
       uniform float uNight;
       uniform vec2 uCenter;
       uniform float uR;
+      uniform sampler2D tReflect;
+      uniform mat4 uReflectMatrix;
+      uniform float uReflectOn;
       varying vec3 vWorld;
+      varying float vDepth;
       void main() {
         vec3 viewDir = normalize(cameraPosition - vWorld);
         float shoreDist = length(vWorld.xz - uCenter);
+        if (shoreDist > uR + 55.0 || vDepth < -0.6) discard;
         // Wellen-Normale pro Pixel (zwei überlagerte Frequenzen)
         float nx = -0.09 * cos(vWorld.x * 0.11 + vWorld.z * 0.05 + uTime * 1.1)
                    - 0.06 * cos(vWorld.x * 0.43 + vWorld.z * 0.31 + uTime * 1.9)
@@ -532,19 +555,22 @@ export function buildWater(center = LAKE, colors = {}) {
         float spec = pow(max(dot(refl, viewDir), 0.0), 90.0);
         float sparkle = 0.6 + 0.4 * sin(vWorld.x * 2.1 + vWorld.z * 1.7 + uTime * 2.4);
         col += uSunColor * spec * sparkle * (1.2 - uNight * 0.5);
-        // Uferschaum: schmaler, wandernder heller Saum direkt an der
-        // Schilfkante. War ursprünglich 16m breit mit hoher Wellen-Frequenz
-        // (2.6 rad/m) — aus flachem Blickwinkel (z.B. vom Bootshaus-Ufer aus)
-        // projizierten die vielen Wellenzüge zu harten, parallelen Streifen
-        // über einen Großteil der sichtbaren Wasserfläche statt eines
-        // dezenten Schaumsaums. Jetzt schmaler (halb so breit) und mit
-        // niedrigerer Frequenz + geringerem Kontrast.
-        float foamBand = smoothstep(uR * 0.93, uR * 0.995, shoreDist);
-        float foamWave = 0.55 + 0.45 * sin(shoreDist * 1.1 - uTime * 1.3
-                          + sin(vWorld.x * 0.35 + uTime * 0.6) * 1.2);
-        col = mix(col, vec3(0.88, 0.92, 0.94), foamBand * foamWave * (0.35 - uNight * 0.2));
         col *= (1.0 - uNight * 0.72);
-        gl_FragColor = vec4(col, 0.88);
+        // Spiegelbild, von den Wellen verzerrt; flach betrachtet stärker
+        if (uReflectOn > 0.5) {
+          vec4 ruv = uReflectMatrix * vec4(vWorld, 1.0);
+          vec2 uv = ruv.xy / ruv.w + n.xz * 0.09;
+          vec3 mirrored = texture2D(tReflect, clamp(uv, 0.002, 0.998)).rgb;
+          float amount = clamp(0.3 + pow(1.0 - max(dot(viewDir, n), 0.0), 3.0) * 0.6, 0.0, 0.85);
+          col = mix(col, mirrored * vec3(0.82, 0.9, 0.95), amount);
+        }
+        // Ufer: flaches Wasser ist durchsichtig, an der Wasserlinie ein
+        // schmaler, wandernder Schaumsaum
+        float foamWave = 0.6 + 0.4 * sin(vDepth * 14.0 - uTime * 1.6 + vWorld.x * 0.45 + vWorld.z * 0.3);
+        float foam = (1.0 - smoothstep(0.05, 0.45, vDepth)) * foamWave;
+        col = mix(col, vec3(0.88, 0.92, 0.94) * (1.0 - uNight * 0.7), foam * 0.5);
+        float alpha = mix(0.35, 0.94, smoothstep(0.0, 1.8, vDepth));
+        gl_FragColor = vec4(col, alpha);
       }
     `,
   });
@@ -559,5 +585,5 @@ export function buildWater(center = LAKE, colors = {}) {
   // eben ohne sichtbares Wasser drumherum ("unsichtbarer Angreifer").
   mesh.position.set(center.x, WATER_LEVEL, center.z);
   mesh.renderOrder = 1;
-  return { mesh, uniforms };
+  return { mesh, uniforms, radius: center.r };
 }

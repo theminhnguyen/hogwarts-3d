@@ -6,6 +6,7 @@ import * as THREE from 'three';
 import { PoolPointLight, createLightPool } from './light-pool.js';
 import { createFramePacer } from './frame-pacer.js';
 import { createGroundCover } from './ground-cover.js';
+import { createWaterReflection } from './water-reflection.js';
 import { buildTerrain, buildWater, ASCHENKLAMM, FROSTZINNEN, SILBERHAIN, SCHWARZWASSER, SCHATTENFESTE } from './terrain.js';
 import { SkySystem } from './sky.js';
 import { buildCastle } from './castle.js';
@@ -117,6 +118,7 @@ scene.add(camera);
 // Muss vor dem ersten Render existieren, damit die Shader gleich mit der
 // endgültigen Lichteranzahl kompiliert werden.
 const lightPool = createLightPool(scene);
+const waterReflection = createWaterReflection(renderer, scene);
 
 // PLAN-EPISCHE-WELT.md (E0d/E0e): Region-Streaming-Fundament. Braucht nur
 // `scene`, deshalb schon hier erzeugt statt als eigener Build-Step — spätere
@@ -1325,10 +1327,24 @@ function tick(now = performance.now()) {
   renderFrame(dt);
 }
 
+// Spiegelung nur in "Schön"/"Episch" und nur solange die Bildrate reicht.
+const waterList = [];
+let waterHide = null;
+function updateReflection() {
+  const black = schwarzwasserRegion.handle?.water;
+  waterList.length = 0;
+  waterList.push(water);
+  if (black) waterList.push(black);
+  waterHide = waterHide || [camera, ...groundCover.layers.map((l) => l.mesh)];
+  const hide = black ? [...waterHide, water.mesh, black.mesh] : [...waterHide, water.mesh];
+  waterReflection.update(camera, waterList, hide, save.grafik !== 'schnell' && fpsEMA >= 48);
+}
+
 // Ein Bild zeichnen: erst den Licht-Pool auf den aktuellen Kamerastand
 // bringen, dann rendern (vom Render-Loop und von __game.step() genutzt).
 function renderFrame(dt) {
   lightPool.update(camera, dt);
+  updateReflection();
   post.render(sky.state.nightGlow, fpsEMA, sky.state.sunDir);
 }
 
